@@ -166,7 +166,7 @@ class Population
    Population(Params * params);
 
    // Seed the population with day-one tours of customer cluster IDs.
-   // The depot ID may appear at the start and end of a tour.
+   // Depot visits are implicit.
    Population(Params * params, const std::vector<std::vector<int>>& initialTours);
 
    // Destructor

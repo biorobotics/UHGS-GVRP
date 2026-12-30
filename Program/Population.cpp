@@ -19,7 +19,8 @@
 #include "Population.h"
 #include <stdexcept>
 
-// Initialize population with params->mu random draws. Note that the number of individuals in the initial population isn't necessarily mu, as a random draw can produce up to two individuals. That is, if it generates an infeasible individual, this is added to the initial population, and then if repair succeeds, the repaired individual is added.
+// Make up to params->mu random draws. An infeasible draw inserts both the
+// original candidate and the result of the repair attempt.
 Population::Population(Params * params) : Population(params->mu, params)
 {
 }
@@ -66,7 +67,7 @@ Population::Population(int randomCount, Params * params) : params(params)
 void Population::generateInitialIndividuals(int randomCount)
 {
 	Individu * randomIndiv;
-	double temp, temp2;
+	double originalPenaltyCapa, originalPenaltyLength;
 	bool feasibleFound = false;
 
 	for (int individualIndex = 0; individualIndex < randomCount && (!params->isSearchingFeasible || !feasibleFound); ++individualIndex)
@@ -85,8 +86,8 @@ void Population::generateInitialIndividuals(int randomCount)
 		{
 			// Try to repair the candidate under stronger penalties. Evaluate the
 			// repaired candidate again with the original penalties before inserting it.
-			temp = params->penalityCapa ;
-			temp2 = params->penalityLength ;
+			originalPenaltyCapa = params->penalityCapa ;
+			originalPenaltyLength = params->penalityLength ;
 			params->penalityCapa *= 10 ;
 			params->penalityLength *= 10 ;
 
@@ -95,13 +96,15 @@ void Population::generateInitialIndividuals(int randomCount)
 			trainer->updateLS();
 			trainer->localSearch->runSearchTotal();
 			trainer->updateIndiv();
-			params->penalityCapa = temp ;
-			params->penalityLength = temp2 ;
+			params->penalityCapa = originalPenaltyCapa ;
+			params->penalityLength = originalPenaltyLength ;
 			trainer->generalSplit();
 			trainer->recopieIndividu(randomIndiv,trainer);
 			addIndividu(randomIndiv) ;
 		}
-		if (randomIndiv->estValide) feasibleFound = true ;
+		if (randomIndiv->estValide) {
+      feasibleFound = true ;
+    }
 		delete randomIndiv ;
 	}
 }
