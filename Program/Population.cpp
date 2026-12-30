@@ -17,16 +17,30 @@
 //  ---------------------------------------------------------------------- */
 
 #include "Population.h"
+#include <stdexcept>
 
-Population::Population(Params * params) : params(params)
+Population::Population(Params * params) : Population(params->mu, params)
 {
-	Individu * randomIndiv ;
+}
+
+Population::Population(Params * params, const std::vector<std::vector<int>>& initialTours)
+	: Population(0, params)
+{
+	loadInitialTours(initialTours);
+	addIndividu(trainer);
+
+	if (!params->isSearchingFeasible)
+	{
+		generateInitialIndividuals(params->mu - 1);
+	}
+}
+
+Population::Population(int randomCount, Params * params) : params(params)
+{
 	valides = new SousPop();
 	invalides = new SousPop();
 	valides->nbIndiv = 0 ;
 	invalides->nbIndiv = 0 ;
-	double temp, temp2 ;
-	bool feasibleFound = false ;
 
 	// Create the trainer
 	trainer = new Individu (params,true) ;
@@ -34,44 +48,133 @@ Population::Population(Params * params) : params(params)
 	trainer->localSearch = new LocalSearch(params,trainer) ; // Initialize the LS structure
 
 	// Creating the initial populations
-	for (int i=0 ; i < params->mu && (!params->isSearchingFeasible || !feasibleFound) ; i++ )
+	generateInitialIndividuals(randomCount);
+
+	for (int index = 0; index < 50; ++index)
 	{
-		randomIndiv = new Individu (params,true);
-		education(randomIndiv);
-		addIndividu(randomIndiv) ;
-		updateNbValides(randomIndiv);
-		if (!randomIndiv->estValide)
+		listeValiditeCharge.push_back(index % 2 == 0);
+		listeValiditeTemps.push_back(index % 2 == 0);
+	}
+}
+
+void Population::generateInitialIndividuals(int randomCount)
+{
+	for (int individualIndex = 0; individualIndex < randomCount; ++individualIndex)
+	{
+		Individu randomIndividual(params, true);
+		education(&randomIndividual);
+		addIndividu(&randomIndividual);
+		if (!randomIndividual.estValide)
 		{
-			temp = params->penalityCapa ;
-			temp2 = params->penalityLength ;
+			double capacityPenalty = params->penalityCapa;
+			double lengthPenalty = params->penalityLength;
 			params->penalityCapa *= 10 ;
 			params->penalityLength *= 10 ;
 
-			trainer->recopieIndividu(trainer,randomIndiv);
+			trainer->recopieIndividu(trainer, &randomIndividual);
 			trainer->generalSplit();
 			trainer->updateLS();
 			trainer->localSearch->runSearchTotal();
 			trainer->updateIndiv();
-			params->penalityCapa = temp ;
-			params->penalityLength = temp2 ;
+			params->penalityCapa = capacityPenalty;
+			params->penalityLength = lengthPenalty;
 			trainer->generalSplit();
-			trainer->recopieIndividu(randomIndiv,trainer);
-			addIndividu(randomIndiv) ;
+			trainer->recopieIndividu(&randomIndividual, trainer);
+			addIndividu(&randomIndividual);
 		}
-		if (randomIndiv->estValide) feasibleFound = true ;
-		delete randomIndiv ;
+		if (params->isSearchingFeasible && randomIndividual.estValide)
+		{
+			break;
+		}
 	}
+}
 
-	for (int i=0 ; i < 50 ; i++ )
+void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTours)
+{
+	const int day = 1;
+	const int vehicleCount = params->nombreVehicules[day];
+	auto& giantTour = trainer->chromT[day];
+	giantTour.clear();
+	std::vector<int> routeEnds{0};
+	std::vector<bool> visited(params->nbClients + params->nbDepots, false);
+	for (const auto& tour : initialTours)
 	{
-		if (i%2 == 0) listeValiditeCharge.push_back(true);
-		else listeValiditeCharge.push_back(false);
-		if (i%2 == 0) listeValiditeTemps.push_back(true);
-		else listeValiditeTemps.push_back(false);
+		auto customer = tour.begin();
+		auto tourEnd = tour.end();
+		if (customer != tourEnd && *customer == 0)
+		{
+			++customer;
+		}
+		if (customer != tourEnd && tour.back() == 0)
+		{
+			--tourEnd;
+		}
+		if (customer == tourEnd)
+		{
+			continue;
+		}
+		for (; customer != tourEnd; ++customer)
+		{
+			if (*customer < params->nbDepots || *customer >= params->nbClients + params->nbDepots
+				|| visited[*customer])
+			{
+				throw std::invalid_argument("Initial tours must visit each customer cluster exactly once");
+			}
+			visited[*customer] = true;
+			giantTour.push_back(*customer);
+		}
+		routeEnds.push_back(static_cast<int>(giantTour.size()));
 	}
 
-	temp = params->penalityCapa ;
-	temp2 = params->penalityLength ;
+	const int routeCount = static_cast<int>(routeEnds.size()) - 1;
+	if (giantTour.size() != static_cast<std::size_t>(params->nbClients) || routeCount > vehicleCount)
+	{
+		throw std::invalid_argument("Initial tours must cover all customer clusters within the available fleet");
+	}
+
+	trainer->coutSol = CoutSol();
+	trainer->coutSol.routes = routeCount;
+	const int emptyVehicles = vehicleCount - routeCount;
+	for (int vehicleIndex = 0; vehicleIndex < vehicleCount; ++vehicleIndex)
+	{
+		if (vehicleIndex < emptyVehicles)
+		{
+			trainer->pred[day][vehicleIndex + 1][0] = 0;
+			continue;
+		}
+
+		const int routeIndex = vehicleIndex - emptyVehicles;
+		const int routeStart = routeEnds[routeIndex];
+		const int routeEnd = routeEnds[routeIndex + 1];
+		trainer->pred[day][vehicleIndex + 1][routeEnd] = routeStart;
+
+		Vehicle * vehicle = &params->ordreVehicules[day][vehicleIndex];
+		SeqData * depot = trainer->seq[routeStart];
+		depot->initialisation(vehicle->depotNumber, params, trainer, day, false);
+		for (int customerIndex = routeStart; customerIndex < routeEnd; ++customerIndex)
+		{
+			trainer->seq[customerIndex + 1]->concatOneAfter(
+				trainer->seq[customerIndex], giantTour[customerIndex], trainer, day);
+		}
+		double distance;
+		double lengthViolation;
+		double capacityViolation;
+		trainer->coutSol.evaluation += depot->evaluation(trainer->seq[routeEnd], depot, vehicle,
+			distance, lengthViolation, capacityViolation);
+		trainer->coutSol.distance += distance;
+		trainer->coutSol.lengthViol += lengthViolation;
+		trainer->coutSol.capacityViol += capacityViolation;
+	}
+	if (trainer->coutSol.capacityViol > 1.e-8 || trainer->coutSol.lengthViol > 1.e-8)
+	{
+		throw std::invalid_argument("Initial tours must be feasible");
+	}
+
+	trainer->estValide = true;
+	trainer->isFitnessComputed = true;
+	trainer->hasInitialRouteBoundaries = true;
+	trainer->measureSol();
+	trainer->computeSuivants();
 }
 
 Population::~Population()
@@ -794,6 +897,11 @@ void Population::education(Individu * indiv)
 void Population::prepare_to_get_solution(Individu * indiv)
 {	
 	indiv->recopieIndividu(trainer,indiv);
+	if (trainer->hasInitialRouteBoundaries)
+	{
+		trainer->updateLS();
+		return;
+	}
 	trainer->generalSplit();
 	trainer->updateLS();
 	trainer->updateIndiv();

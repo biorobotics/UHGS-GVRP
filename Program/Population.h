@@ -52,13 +52,16 @@ class Population
    // Returns its position
    int placeIndividu (SousPop * pop, Individu * indiv);
 
+   Population(int randomCount, Params * params);
+   void generateInitialIndividuals(int randomCount);
+   void loadInitialTours(const std::vector<std::vector<int>>& initialTours);
+
    public:
 
    // Education procedure (LS)
    void education(Individu * indiv);
 
-   // Runs everything in education except the local search itself.
-   // This is used when getting the solution
+   // Prepares the solution for retrieval without local search.
    void prepare_to_get_solution(Individu * indiv);
 
    // Access to the parameters of the problem
@@ -161,6 +164,10 @@ class Population
 
    // Constructor
    Population(Params * params);
+
+   // Seed the population with day-one tours of customer cluster IDs.
+   // The depot ID may appear at the start and end of a tour.
+   Population(Params * params, const std::vector<std::vector<int>>& initialTours);
 
    // Destructor
    ~Population();

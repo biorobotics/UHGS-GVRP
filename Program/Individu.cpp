@@ -148,6 +148,7 @@ void Individu::recopieIndividu (Individu * destination , Individu * source)
 	destination->coutSol.lengthViol = source->coutSol.lengthViol ;
 	destination->coutSol.routes = source->coutSol.routes ;
 	destination->isFitnessComputed = source->isFitnessComputed ;
+	destination->hasInitialRouteBoundaries = source->hasInitialRouteBoundaries;
 	destination->age = 0 ;
 	destination->estValide = source->estValide ;
 	destination->suivants = source->suivants ;
@@ -191,6 +192,7 @@ Individu::~Individu()
 
 void Individu::generalSplit()
 {
+	hasInitialRouteBoundaries = false;
 	coutSol.evaluation = 0 ;
 	coutSol.capacityViol = 0 ;
 	coutSol.distance = 0 ;

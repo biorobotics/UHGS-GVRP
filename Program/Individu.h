@@ -145,6 +145,9 @@ public:
 	// tells if the fitness has been computed
 	bool isFitnessComputed ;
 
+	// The current route boundaries were supplied as part of an initial solution.
+	bool hasInitialRouteBoundaries = false;
+
 	// tells if the individual is feasible
 	bool estValide ;
 
