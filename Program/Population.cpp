@@ -26,9 +26,12 @@ Population::Population(Params * params) : Population(params->mu, params)
 Population::Population(Params * params, const std::vector<std::vector<int>>& initialTours)
 	: Population(0, params)
 {
+	// The trainer provides the structures needed to load and score the seed.
+	// addIndividu stores a copy in the usual cost order, freeing the trainer for reuse.
 	loadInitialTours(initialTours);
 	addIndividu(trainer);
 
+	// The seed takes the place of one random draw and satisfies a feasibility-only search.
 	if (!params->isSearchingFeasible)
 	{
 		generateInitialIndividuals(params->mu - 1);
@@ -66,6 +69,8 @@ void Population::generateInitialIndividuals(int randomCount)
 		addIndividu(&randomIndividual);
 		if (!randomIndividual.estValide)
 		{
+			// Try to repair the candidate under stronger penalties. Evaluate the
+			// repaired candidate again with the original penalties before inserting it.
 			double capacityPenalty = params->penalityCapa;
 			double lengthPenalty = params->penalityLength;
 			params->penalityCapa *= 10 ;
@@ -95,10 +100,12 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 	const int vehicleCount = params->nombreVehicules[day];
 	auto& giantTour = trainer->chromT[day];
 	giantTour.clear();
+	// Store customers in one sequence and record the exclusive end of each route.
 	std::vector<int> routeEnds{0};
 	std::vector<bool> visited(params->nbClients + params->nbDepots, false);
 	for (const auto& tour : initialTours)
 	{
+		// Depot visits are implicit in the route representation.
 		auto customer = tour.begin();
 		auto tourEnd = tour.end();
 		if (customer != tourEnd && *customer == 0)
@@ -134,6 +141,8 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 
 	trainer->coutSol = CoutSol();
 	trainer->coutSol.routes = routeCount;
+	// Store unused vehicles before the supplied routes. In Split's predecessor
+	// layout, pred maps each vehicle's route end offset back to its start offset.
 	const int emptyVehicles = vehicleCount - routeCount;
 	for (int vehicleIndex = 0; vehicleIndex < vehicleCount; ++vehicleIndex)
 	{
@@ -148,6 +157,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 		const int routeEnd = routeEnds[routeIndex + 1];
 		trainer->pred[day][vehicleIndex + 1][routeEnd] = routeStart;
 
+		// Score this exact route with the same sequence evaluator used by Split.
 		Vehicle * vehicle = &params->ordreVehicules[day][vehicleIndex];
 		SeqData * depot = trainer->seq[routeStart];
 		depot->initialisation(vehicle->depotNumber, params, trainer, day, false);
@@ -173,6 +183,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 	trainer->estValide = true;
 	trainer->isFitnessComputed = true;
 	trainer->hasInitialRouteBoundaries = true;
+	// Derive route starts and customer adjacency from the stored boundaries.
 	trainer->measureSol();
 	trainer->computeSuivants();
 }
@@ -899,6 +910,7 @@ void Population::prepare_to_get_solution(Individu * indiv)
 	indiv->recopieIndividu(trainer,indiv);
 	if (trainer->hasInitialRouteBoundaries)
 	{
+		// Rerunning Split could change the route boundaries supplied by the caller.
 		trainer->updateLS();
 		return;
 	}
