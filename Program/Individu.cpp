@@ -137,7 +137,7 @@ Individu::Individu(Params * params, bool createAllStructures) : params(params)
 	}
 }
 
-void Individu::recopieIndividu (Individu * destination , Individu * source)
+void Individu::recopieIndividu (Individu * destination , const Individu * source)
 {
 	destination->chromT = source->chromT ;
 	destination->chromP = source->chromP ;

@@ -21,6 +21,7 @@
 
 #include <iostream>
 #include <fstream>
+#include <functional>
 #include <vector>
 #include <time.h>
 #include "Noeud.h"
@@ -64,6 +65,9 @@ class Population
    // Prepares the solution for retrieval without local search.
    void prepare_to_get_solution(Individu * indiv);
 
+   // Load an evaluated solution using its stored route boundaries.
+   void prepare_stored_solution(const Individu * indiv);
+
    // Access to the parameters of the problem
    Params * params ;
 
@@ -96,7 +100,8 @@ class Population
    void updateProximity (SousPop * pop, Individu * indiv);
 
    // Diversification procedure (replace a large part of the population by new random solutions)
-   void diversify ();
+   // If provided, recordBest checks if each newly generated random individual is better than the incumbent, and if so, replaces the incumbent with the new individual, before insertion can prune the new individual.
+   void diversify(const std::function<void(const Individu*)>& recordBest = {});
 
    // Clear (no more individual in the population), used only in the ILS version of the code
    void clear();

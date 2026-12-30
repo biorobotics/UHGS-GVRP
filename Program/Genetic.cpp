@@ -18,6 +18,35 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "Genetic.h"
 
+const Individu * Genetic::getBestFeasibleSolution() const
+{
+	return hasBestFeasibleSolution ? rejetonBestFoundAll : nullptr;
+}
+
+bool Genetic::recordBestFeasibleSolution(const Individu * candidate)
+{
+	if (candidate == nullptr || !candidate->estValide)
+	{
+		return false;
+	}
+	if (hasBestFeasibleSolution && candidate->coutSol.distance >= rejetonBestFoundAll->coutSol.distance)
+	{
+		return false;
+	}
+
+	rejetonBestFoundAll->recopieIndividu(rejetonBestFoundAll, candidate);
+	hasBestFeasibleSolution = true;
+	return true;
+}
+
+void Genetic::recordPopulationFeasibleSolutions()
+{
+	for (const Individu * candidate : population->valides->individus)
+	{
+		recordBestFeasibleSolution(candidate);
+	}
+}
+
 void Genetic::evolve (int maxIterNonProd, int nbRec)
 {
 	// Should we run either ILS or and HGA 
@@ -38,32 +67,57 @@ void Genetic::evolveHGA (int maxIterNonProd, int nbRec)
 	nbIter = 0 ;
 	string temp ;
 	double fitBeforeRepair ;
+  // Later in the code, other CoutSol objects are compared against this one, and if the other object is better in either length or capacity violation by at least a 1e-4 tolerance, and is worse in either of these violations by at most 1e-4, the other object replaces this one
 	CoutSol bestSolFeasibility ;
 
-	if (population->getIndividuBestValide() != NULL) bestSolFeasibility = population->getIndividuBestValide()->coutSol ;
-	else bestSolFeasibility = population->getIndividuBestInvalide()->coutSol ;
-	for (int i=0 ; i<population->invalides->nbIndiv ; i++)
-		if (population->invalides->individus[i]->coutSol.isBetterFeas(bestSolFeasibility)) bestSolFeasibility = population->invalides->individus[i]->coutSol ;
+	recordPopulationFeasibleSolutions();
+	const Individu * initialFeasible = population->getIndividuBestValide();
+	const Individu * initialInfeasible = population->getIndividuBestInvalide();
+	if (initialFeasible == nullptr && initialInfeasible == nullptr)
+	{
+    // Handles edge cases where mu = 0 or population->clear() has been called before evolveHGA
+		return;
+	}
+	if (hasBestFeasibleSolution)
+	{
+		bestSolFeasibility = rejetonBestFoundAll->coutSol;
+	}
+	else
+	{
+		bestSolFeasibility = initialInfeasible->coutSol;
+		for (Individu * candidate : population->invalides->individus)
+		{
+			if (candidate->coutSol.isBetterFeas(bestSolFeasibility))
+			{
+				bestSolFeasibility = candidate->coutSol;
+			}
+		}
+	}
 
 	rejeton->localSearch->nbTotalRISinceBeginning = 0 ;
 	rejeton->localSearch->nbTotalPISinceBeginning = 0 ;
 
 	cout << "| Start of GA | NbNodes : " << params->nbClients << " | NbVehicles : " << params->nbVehiculesPerDep << " | " << endl ;
-  cout << "Best cost in initial population is " << population->getIndividuBestValide()->coutSol.distance << std::endl;
-
-	while (nbIterNonProd < maxIterNonProd && (std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now()-params->debut_time).count()/1.0e9 < params->timeLimit) && (!params->isSearchingFeasible || population->getIndividuBestValide() == NULL))
+	if (hasBestFeasibleSolution)
 	{
-    if (population->getIndividuBestValide() != NULL && population->getIndividuBestValide()->coutSol.distance < params->cost_thresh) {
-      std::cout << "Returning because we found a solution with cost lower than the provided threshold" << std::endl;
-      std::cout << "Cost is " << population->getIndividuBestValide()->coutSol.distance << std::endl;
-      break;
-    }
+		cout << "Best cost before performing evolution is " << rejetonBestFoundAll->coutSol.distance << endl;
+	}
+
+	while (nbIterNonProd < maxIterNonProd && (std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now()-params->debut_time).count()/1.0e9 < params->timeLimit) && (!params->isSearchingFeasible || !hasBestFeasibleSolution))
+	{
+		if (hasBestFeasibleSolution && rejetonBestFoundAll->coutSol.distance < params->cost_thresh)
+		{
+			cout << "Returning because we found a solution with cost lower than the provided threshold" << endl;
+			cout << "Cost is " << rejetonBestFoundAll->coutSol.distance << endl;
+			break;
+		}
 		// CROSSOVER
 		parent1 = population->getIndividuBinT(); // Pick two individuals per binary tournament
 		parent2 = population->getIndividuBinT(); // Pick two individuals per binary tournament
 		rejeton->recopieIndividu(rejeton,parent1); // Put them in adequate data structures
 		rejeton2->recopieIndividu(rejeton2,parent2); // Put them in adequate data structures
 
+    // Offspring is put into rejeton
 		if (!params->periodique && !params->multiDepot) 
 			crossOX(); // Pick OX crossover if its a single-period problem
 		else 
@@ -77,6 +131,7 @@ void Genetic::evolveHGA (int maxIterNonProd, int nbRec)
 		rejeton->localSearch->runSearchTotal();
 		rejeton->updateIndiv();
 		population->updateNbValides(rejeton);
+    // Note that addIndividu can remove population members if population becomes too large (i.e. survivor selection)
 		place = population->addIndividu(rejeton) ;
 
 		// POSSIBLE REPAIR
@@ -95,25 +150,49 @@ void Genetic::evolveHGA (int maxIterNonProd, int nbRec)
 			}
 		}
 
-		// SOME TRACES
-		if ( (rejeton->estValide && place == 0) || (rejeton->coutSol.isBetterFeas(bestSolFeasibility) && population->valides->nbIndiv == 0))
-		{	
-			if (traces && population->valides->nbIndiv > 0) 
-				cout << "NEW BEST FEASIBLE " << place << " " << population->getIndividuBestValide()->coutSol.evaluation << " distance : " << rejeton->coutSol.distance << " nbRoutes : " << rejeton->coutSol.routes << " capaViol : " << rejeton->coutSol.capacityViol << " lengthViol : " << rejeton->coutSol.lengthViol << endl << endl ;
-			if (traces && population->valides->nbIndiv == 0 ) 
-				cout << "NEW BEST INFEASIBLE "<< place << " " << rejeton->coutSol.evaluation                            << " distance : " << rejeton->coutSol.distance << " nbRoutes : " << rejeton->coutSol.routes << " capaViol : " << rejeton->coutSol.capacityViol << " lengthViol : " << rejeton->coutSol.lengthViol << endl << endl ;
-			if (rejeton->coutSol.isBetterFeas(bestSolFeasibility)) 
-				bestSolFeasibility = rejeton->coutSol ;
-			nbIterNonProd = 1 ; 
+		// The offspring remains available even if survivor selection discarded its copy in the population.
+		const bool bestFeasibleImproved = recordBestFeasibleSolution(rejeton);
+		if (traces && bestFeasibleImproved)
+		{
+			cout << "NEW BEST FEASIBLE " << rejeton->coutSol.evaluation
+				<< " distance : " << rejeton->coutSol.distance << " nbRoutes : " << rejeton->coutSol.routes
+				<< " capaViol : " << rejeton->coutSol.capacityViol << " lengthViol : " << rejeton->coutSol.lengthViol
+				<< endl << endl;
 		}
-		else nbIterNonProd ++ ;
+		const bool infeasibleImproved = !hasBestFeasibleSolution
+			&& rejeton->coutSol.isBetterFeas(bestSolFeasibility);
+		if (bestFeasibleImproved || infeasibleImproved)
+		{
+			if (traces && infeasibleImproved)
+			{
+				cout << "NEW BEST INFEASIBLE " << place << " " << rejeton->coutSol.evaluation
+					<< " distance : " << rejeton->coutSol.distance << " nbRoutes : " << rejeton->coutSol.routes
+					<< " capaViol : " << rejeton->coutSol.capacityViol << " lengthViol : " << rejeton->coutSol.lengthViol
+					<< endl << endl;
+			}
+			if (infeasibleImproved)
+			{
+				bestSolFeasibility = rejeton->coutSol;
+			}
+			nbIterNonProd = 1;
+		}
+		else
+		{
+			++nbIterNonProd;
+		}
 
 
 		// DIVERSIFICATION
 		if (nbRec > 0 && nbIterNonProd % (maxIterNonProd/3+1) == maxIterNonProd/3) 
 		{	
 			if (traces) cout << "Diversification" << endl ;
-			population->diversify();
+			population->diversify([this](const Individu * candidate)
+			{
+				if (recordBestFeasibleSolution(candidate))
+				{
+					nbIterNonProd = 1;
+				}
+			});
 		}
 
 		// PENALTY MANAGEMENT
@@ -139,11 +218,20 @@ void Genetic::evolveHGA (int maxIterNonProd, int nbRec)
 	// END OF THE ALGORITHM
 	if (traces)
 	{
+		const Individu * bestFeasible = getBestFeasibleSolution();
+		if (bestFeasible != nullptr)
+		{
+			cout << "Best feasible at GA exit: " << bestFeasible->coutSol.distance
+				<< " | population " << population << " | individual " << bestFeasible << endl;
+		} else {
+      std::cout << "bestFeasible == nullptr" << std::endl;
+    }
 		cout << "Time Elapsed : " << std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now()-params->debut_time).count()/1.0e9 << endl ;
 		cout << "Number of Iterations : " << nbIter << endl ;
 	}
 }
 
+// Codex made some modifications to the ILS code when I asked it to make the Genetic object keep track of the best solution ever found. I have not tested the ILS modifications
 void Genetic::evolveILS ()
 {
 	int nbGRASP = 5 ;
@@ -151,11 +239,11 @@ void Genetic::evolveILS ()
 	int nbCHILD = 50 ;
 	bool isFirstLoop ;
 	Individu * parent ;
-	clock_t timeBest2 = 0 ;
+	recordPopulationFeasibleSolutions();
+	double timeBest2 = population->getIndividuBestValide() != nullptr ? population->timeBest : 0.0;
 	rejeton->localSearch->nbTotalRISinceBeginning = 0 ;
 	rejeton->localSearch->nbTotalPISinceBeginning = 0 ;
 	nbIter = 0 ;
-	rejetonBestFoundAll->coutSol.evaluation = 1.e30 ;
 
 	cout << "| Debut evolution ILS | NbNodes : " << params->nbClients << " | NbVehicles : " << params->nbVehiculesPerDep << " | " << endl ;
 
@@ -200,17 +288,20 @@ void Genetic::evolveILS ()
 				// If the solution is infeasible, do a LS with higher penalty to restore feasibiliy
 				if (!rejeton->estValide) reparer();
 				population->addIndividu(rejeton) ;
+				const bool bestFeasibleImproved = recordBestFeasibleSolution(rejeton);
+				if (bestFeasibleImproved)
+				{
+					timeBest2 = population->timeBest;
+				}
 
 				// Checking if its a solution improvement
 				if (rejeton->estValide && rejeton->coutSol.evaluation < rejetonBestFound->coutSol.evaluation - 0.001) 
 				{	
 					nbGenerationNonProd = -1 ;
 					rejetonBestFound->recopieIndividu(rejetonBestFound,rejeton);
-					if (rejetonBestFound->coutSol.evaluation < rejetonBestFoundAll->coutSol.evaluation - 0.001)
+					if (bestFeasibleImproved)
 					{
 						cout << "NEW BEST EVER : " << rejetonBestFound->coutSol.evaluation << endl ;
-						rejetonBestFoundAll->recopieIndividu(rejetonBestFoundAll,rejetonBestFound);
-						timeBest2 = population->timeBest ;
 					}
 					else
 						cout << "NEW BEST      : " << rejeton->coutSol.evaluation << endl ;
@@ -245,8 +336,11 @@ void Genetic::evolveILS ()
 	}
 
 	// ajouter la meilleure solution trouvée dans la population pour l'écriture en fin d'algorithme
-	population->addIndividu(rejetonBestFoundAll);
-	population->timeBest = timeBest2 ;
+	if (hasBestFeasibleSolution)
+	{
+		population->addIndividu(rejetonBestFoundAll);
+		population->timeBest = timeBest2;
+	}
 }
 
 void Genetic::reparer ()
@@ -507,8 +601,10 @@ traces(traces), population(population), params(params)
 	rejetonP1 = new Individu(params, true) ; 
 	rejetonP2 = new Individu(params, true) ; 
 	rejetonBestFound = new Individu(params, true) ; 
-	rejetonBestFoundAll = new Individu(params, true) ; 
+	rejetonBestFoundAll = new Individu(params, true) ;
 	rejeton->localSearch = new LocalSearch(params,rejeton) ;
+  // So that we can get best solution found so far without evolving population
+	recordPopulationFeasibleSolutions();
 } 
 
 Genetic::~Genetic(void)

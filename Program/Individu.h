@@ -207,7 +207,7 @@ public:
 
 	// copy of an individual in the other
 	// Warning, only copies the chromosomes for storage, not all other structures (potentials and LS)
-	void recopieIndividu (Individu * destination , Individu * source);
+	void recopieIndividu (Individu * destination , const Individu * source);
 
 	// shaking operator, acting on the chromT structure, used by the ILS version of the code
 	// with nbShak random swaps between two customer visits in randomly chosen days.

@@ -332,30 +332,38 @@ bool Population::fitExist ( SousPop * pop, Individu * indiv )
 	else return true ;
 }
 
-void Population::diversify ()
+void Population::diversify(const std::function<void(const Individu*)>& recordBest)
 {
 	Individu * randomIndiv ;
 	double temp = params->penalityCapa ;
 	double temp2 = params->penalityLength ;
 
-	while ( valides->nbIndiv > (int)(0.3*(double)params->mu))
+	const int survivorCount = static_cast<int>(0.3 * params->mu);
+	while (valides->nbIndiv > survivorCount)
 	{
-		delete valides->individus[valides->nbIndiv-1] ;
-		valides->individus.pop_back();
-		valides->nbIndiv -- ;
+		removeIndividu(valides, valides->nbIndiv - 1);
+    // Originally, the code had the following lines instead of the above line
+    // delete valides->individus[valides->nbIndiv-1] ;
+    // valides->individus.pop_back();
+    // valides->nbIndiv -- ;
+    // However, this does not update plusProches, which is why codex replaced the lines.
 	}
 
-	while ( invalides->nbIndiv > (int)(0.3*(double)params->mu))
+	while (invalides->nbIndiv > survivorCount)
 	{
-		delete invalides->individus[invalides->nbIndiv-1] ;
-		invalides->individus.pop_back();
-		invalides->nbIndiv -- ;
+		removeIndividu(invalides, invalides->nbIndiv - 1);
+    // Codex replaced preexisting lines with the above line for same reason as the loop
+    // before this one
 	}
 
 	for (int i=0 ; i < params->mu ; i++ )
 	{
 		randomIndiv = new Individu (params,true);
 		education(randomIndiv);
+		if (recordBest)
+		{
+			recordBest(randomIndiv);
+		}
 		addIndividu(randomIndiv) ;
 		updateNbValides(randomIndiv);
 		if (!randomIndiv->estValide) 
@@ -375,6 +383,10 @@ void Population::diversify ()
 			params->penalityLength = temp2 ;
 			trainer->generalSplit();
 			trainer->recopieIndividu(randomIndiv,trainer);
+			if (recordBest)
+			{
+				recordBest(randomIndiv);
+			}
 			addIndividu(randomIndiv) ;
 		}
 		delete randomIndiv ;
@@ -871,7 +883,7 @@ int Population::selectCompromis (SousPop * souspop)
 {
 	// Selects one individual to be eliminated from the population
 	vector <int> classement ;
-	int temp, sortant ;
+	int temp ;
 
 	updateAge ();
 	evalExtFit(souspop);
@@ -902,8 +914,7 @@ int Population::selectCompromis (SousPop * souspop)
 		}
 	}
 
-	sortant = classement[souspop->nbIndiv-1] ;
-	return sortant ;
+	return classement.back();
 }
 
 void Population::updateAge ()
@@ -939,6 +950,12 @@ void Population::prepare_to_get_solution(Individu * indiv)
 	trainer->updateLS();
 	trainer->updateIndiv();
 	indiv->recopieIndividu(indiv,trainer);
+}
+
+void Population::prepare_stored_solution(const Individu * indiv)
+{
+	trainer->recopieIndividu(trainer, indiv);
+	trainer->updateLS();
 }
 
 void Population::updateNbValides (Individu * indiv)

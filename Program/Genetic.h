@@ -41,6 +41,15 @@ private:
 	// number of iterations (during the execution of the HGA)
 	int nbIter ;
 
+  // Not the same as rejetonBestFoundAll == NULL, because memory for rejetonBestFoundAll is allocated before we generate any solutions
+	bool hasBestFeasibleSolution = false;
+
+  // Updates rejetonBestFoundAll to the provided solution, if provided solution is better than rejetonBestFoundAll
+	bool recordBestFeasibleSolution(const Individu * candidate);
+
+  // Updates rejetonBestFoundAll to the best solution in the feasible subpopulation
+	void recordPopulationFeasibleSolutions();
+
 public:
 
 	// printing search traces or not
@@ -66,6 +75,10 @@ public:
 	// or "maxIterNonProd" consecutive iterations without improvement have been reached
 	// nbRec is a parameter that says if we are in the main loop of the algorithm, or inside a decomposition phase
 	void evolve (int maxIterNonProd, int nbRec) ;
+
+	// Best feasible solution seen by this solver, or nullptr if none has been found.
+	// The solver owns the result and updates it when a cheaper feasible solution is found.
+	const Individu * getBestFeasibleSolution() const;
 
 	// sub functions to differenciate the behavior with a GA and with an ILS.
     void evolveHGA (int maxIterNonProd, int nbRec) ;
