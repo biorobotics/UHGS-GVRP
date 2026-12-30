@@ -75,6 +75,12 @@ void Population::generateInitialIndividuals(int randomCount)
 		randomIndiv = new Individu(params, true);
 		education(randomIndiv);
 		addIndividu(randomIndiv) ;
+    // The following line used to be uncommented.
+    // updateNbValides(randomIndiv);
+    // The above line pushes an element to listeValiditeCharge, then pops the front element, and does the same for listeValiditeTemps.
+    // However, since both of those vectors are empty currently, the line had no effect in the original code, where no initial population member could be provided.
+    // When we provide an initial population member, the line would have an effect, since listeValiditeCharge and listeValiditeTemps are initialized before the line is executed, rather than after.
+    // Hence we are no longer using the line
 		if (!randomIndiv->estValide)
 		{
 			// Try to repair the candidate under stronger penalties. Evaluate the
