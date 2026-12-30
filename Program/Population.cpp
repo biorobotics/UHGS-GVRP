@@ -104,6 +104,7 @@ void Population::generateInitialIndividuals(int randomCount)
 		}
 		if (randomIndiv->estValide) {
       feasibleFound = true ;
+      std::cout << "Generated feasible random individual with cost " << randomIndiv->coutSol.distance << std::endl;
     }
 		delete randomIndiv ;
 	}
@@ -204,6 +205,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 	// Derive route starts and customer adjacency from the stored boundaries.
 	trainer->measureSol();
 	trainer->computeSuivants();
+  std::cout << "Added provided tour set to population, with cost " << trainer->coutSol.distance << std::endl;
 }
 
 Population::~Population()

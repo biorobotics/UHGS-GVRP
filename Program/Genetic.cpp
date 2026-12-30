@@ -49,6 +49,7 @@ void Genetic::evolveHGA (int maxIterNonProd, int nbRec)
 	rejeton->localSearch->nbTotalPISinceBeginning = 0 ;
 
 	cout << "| Start of GA | NbNodes : " << params->nbClients << " | NbVehicles : " << params->nbVehiculesPerDep << " | " << endl ;
+  cout << "Best cost in initial population is " << population->getIndividuBestValide()->coutSol.distance << std::endl;
 
 	while (nbIterNonProd < maxIterNonProd && (std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::high_resolution_clock::now()-params->debut_time).count()/1.0e9 < params->timeLimit) && (!params->isSearchingFeasible || population->getIndividuBestValide() == NULL))
 	{
