@@ -59,7 +59,7 @@ public:
 	void concatOneAfterWithPathTracking(SeqData * seq,int Vcour, Individu * myIndiv, int day); // used to track the path when printing the final solution
 	void concatOneBefore(SeqData * seq,int Vcour, Individu * myIndiv, int day);
 	
-	// Route evaluation evaluators
+	// Route evaluation evaluators. The only modified member variables are distanceTemp and distanceTemp2. params is used in these functions, which is why they are not static
 	double evaluation(SeqData * seq1, Vehicle * vehicle);
 	double evaluation(SeqData * seq1, SeqData * seq2, Vehicle * vehicle);
 	double evaluation(SeqData * seq1, SeqData * seq2, Vehicle * vehicle, double & mydist, double & mytminex, double & myloadex);

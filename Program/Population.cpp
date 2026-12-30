@@ -19,19 +19,21 @@
 #include "Population.h"
 #include <stdexcept>
 
+// Initialize population with params->mu random draws. Note that the number of individuals in the initial population isn't necessarily mu, as a random draw can produce up to two individuals. That is, if it generates an infeasible individual, this is added to the initial population, and then if repair succeeds, the repaired individual is added.
 Population::Population(Params * params) : Population(params->mu, params)
 {
 }
 
+// Initially performs zero random draws
 Population::Population(Params * params, const std::vector<std::vector<int>>& initialTours)
 	: Population(0, params)
 {
-	// The trainer provides the structures needed to load and score the seed.
-	// addIndividu stores a copy in the usual cost order, freeing the trainer for reuse.
+	// Load initial tours into trainer. trainer provides the structures needed to load and score the seed.
 	loadInitialTours(initialTours);
+	// addIndividu stores a copy into feasible subpopulation, enabling the trainer to be reused for generating other individuals.
 	addIndividu(trainer);
 
-	// The seed takes the place of one random draw and satisfies a feasibility-only search.
+	// The provided individual takes the place of one random draw and satisfies a feasibility-only search.
 	if (!params->isSearchingFeasible)
 	{
 		generateInitialIndividuals(params->mu - 1);
@@ -60,37 +62,41 @@ Population::Population(int randomCount, Params * params) : params(params)
 	}
 }
 
+// Loop for generating random individuals from the original code
 void Population::generateInitialIndividuals(int randomCount)
 {
-	for (int individualIndex = 0; individualIndex < randomCount; ++individualIndex)
+	Individu * randomIndiv;
+	double temp, temp2;
+	bool feasibleFound = false;
+
+	for (int individualIndex = 0; individualIndex < randomCount && (!params->isSearchingFeasible || !feasibleFound); ++individualIndex)
 	{
-		Individu randomIndividual(params, true);
-		education(&randomIndividual);
-		addIndividu(&randomIndividual);
-		if (!randomIndividual.estValide)
+		// Generate and educate a random individual, then add it to the appropriate subpopulation.
+		randomIndiv = new Individu(params, true);
+		education(randomIndiv);
+		addIndividu(randomIndiv) ;
+		if (!randomIndiv->estValide)
 		{
 			// Try to repair the candidate under stronger penalties. Evaluate the
 			// repaired candidate again with the original penalties before inserting it.
-			double capacityPenalty = params->penalityCapa;
-			double lengthPenalty = params->penalityLength;
+			temp = params->penalityCapa ;
+			temp2 = params->penalityLength ;
 			params->penalityCapa *= 10 ;
 			params->penalityLength *= 10 ;
 
-			trainer->recopieIndividu(trainer, &randomIndividual);
+			trainer->recopieIndividu(trainer,randomIndiv);
 			trainer->generalSplit();
 			trainer->updateLS();
 			trainer->localSearch->runSearchTotal();
 			trainer->updateIndiv();
-			params->penalityCapa = capacityPenalty;
-			params->penalityLength = lengthPenalty;
+			params->penalityCapa = temp ;
+			params->penalityLength = temp2 ;
 			trainer->generalSplit();
-			trainer->recopieIndividu(&randomIndividual, trainer);
-			addIndividu(&randomIndividual);
+			trainer->recopieIndividu(randomIndiv,trainer);
+			addIndividu(randomIndiv) ;
 		}
-		if (params->isSearchingFeasible && randomIndividual.estValide)
-		{
-			break;
-		}
+		if (randomIndiv->estValide) feasibleFound = true ;
+		delete randomIndiv ;
 	}
 }
 
@@ -100,7 +106,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 	const int vehicleCount = params->nombreVehicules[day];
 	auto& giantTour = trainer->chromT[day];
 	giantTour.clear();
-	// Store customers in one sequence and record the exclusive end of each route.
+	// The ending index (exclusive) of route at index routeIndex is at routeEnds[routeIndex + 1]. The start index (inclusive) is at routeEnds[routeIndex]
 	std::vector<int> routeEnds{0};
 	std::vector<bool> visited(params->nbClients + params->nbDepots, false);
 	for (const auto& tour : initialTours)
@@ -110,14 +116,15 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 		auto tourEnd = tour.end();
 		if (customer != tourEnd && *customer == 0)
 		{
-			++customer;
+      throw std::runtime_error("Depot should not be included explicitly in initial tours");
 		}
 		if (customer != tourEnd && tour.back() == 0)
 		{
-			--tourEnd;
+      throw std::runtime_error("Depot should not be included explicitly in initial tours");
 		}
 		if (customer == tourEnd)
 		{
+      // Empty tour
 			continue;
 		}
 		for (; customer != tourEnd; ++customer)
@@ -136,7 +143,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 	const int routeCount = static_cast<int>(routeEnds.size()) - 1;
 	if (giantTour.size() != static_cast<std::size_t>(params->nbClients) || routeCount > vehicleCount)
 	{
-		throw std::invalid_argument("Initial tours must cover all customer clusters within the available fleet");
+		throw std::invalid_argument("Initial tours must cover all customer clusters using the available fleet");
 	}
 
 	trainer->coutSol = CoutSol();
@@ -148,6 +155,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 	{
 		if (vehicleIndex < emptyVehicles)
 		{
+      // pred uses one-based indexing for vehicles
 			trainer->pred[day][vehicleIndex + 1][0] = 0;
 			continue;
 		}
@@ -160,6 +168,7 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 		// Score this exact route with the same sequence evaluator used by Split.
 		Vehicle * vehicle = &params->ordreVehicules[day][vehicleIndex];
 		SeqData * depot = trainer->seq[routeStart];
+    // At the iteration for any route that isn't the first, trainer->seq[routeStart] currently contains data for the previous route, and thus so does the depot variable. depot->initialization thus resets the data to represent a route staying at the depot
 		depot->initialisation(vehicle->depotNumber, params, trainer, day, false);
 		for (int customerIndex = routeStart; customerIndex < routeEnd; ++customerIndex)
 		{
@@ -911,6 +920,7 @@ void Population::prepare_to_get_solution(Individu * indiv)
 	if (trainer->hasInitialRouteBoundaries)
 	{
 		// Rerunning Split could change the route boundaries supplied by the caller.
+    // Thus, don't rerun it and just use original route boundaries
 		trainer->updateLS();
 		return;
 	}
