@@ -104,7 +104,7 @@ void Population::generateInitialIndividuals(int randomCount)
 		}
 		if (randomIndiv->estValide) {
       feasibleFound = true ;
-      std::cout << "Generated feasible random individual with cost " << randomIndiv->coutSol.distance << std::endl;
+      // std::cout << "Generated feasible random individual with cost " << randomIndiv->coutSol.distance << std::endl;
     }
 		delete randomIndiv ;
 	}
