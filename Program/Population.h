@@ -55,7 +55,7 @@ class Population
 
    Population(int randomCount, Params * params);
    void generateInitialIndividuals(int randomCount);
-   void loadInitialTours(const std::vector<std::vector<int>>& initialTours);
+   void loadInitialTours(const std::vector<std::vector<int>>& initialTours, bool requireFeasible);
 
    public:
 
@@ -173,6 +173,9 @@ class Population
    // Seed the population with day-one tours of customer cluster IDs.
    // Depot visits are implicit.
    Population(Params * params, const std::vector<std::vector<int>>& initialTours);
+
+   // Use only the supplied individuals, one tour set per entry.
+   Population(Params * params, const std::vector<std::vector<std::vector<int>>>& initialPopulation);
 
    // Destructor
    ~Population();

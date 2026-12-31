@@ -30,7 +30,7 @@ Population::Population(Params * params, const std::vector<std::vector<int>>& ini
 	: Population(0, params)
 {
 	// Load initial tours into trainer. trainer provides the structures needed to load and score the seed.
-	loadInitialTours(initialTours);
+	loadInitialTours(initialTours, /*requireFeasible=*/true);
 	// addIndividu stores a copy into feasible subpopulation, enabling the trainer to be reused for generating other individuals.
 	addIndividu(trainer);
 
@@ -38,6 +38,20 @@ Population::Population(Params * params, const std::vector<std::vector<int>>& ini
 	if (!params->isSearchingFeasible)
 	{
 		generateInitialIndividuals(params->mu - 1);
+	}
+}
+
+Population::Population(Params * params, const std::vector<std::vector<std::vector<int>>>& initialPopulation)
+	: Population(0, params)
+{
+  if (initialPopulation.size() > params->mu + params->lambda) {
+    throw std::runtime_error("initialPopulation.size() > params->mu + params->lambda. If we want to allow this, then we need to incorporate survivor selection in this constructor.");
+  }
+	for (const auto& initialTours : initialPopulation)
+	{
+		loadInitialTours(initialTours, /*requireFeasible=*/false);
+		// Use the usual cost ordering and retain every supplied individual at initialization.
+		placeIndividu(trainer->estValide ? valides : invalides, trainer);
 	}
 }
 
@@ -110,7 +124,7 @@ void Population::generateInitialIndividuals(int randomCount)
 	}
 }
 
-void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTours)
+void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTours, bool requireFeasible)
 {
 	const int day = 1;
 	const int vehicleCount = params->nombreVehicules[day];
@@ -194,12 +208,12 @@ void Population::loadInitialTours(const std::vector<std::vector<int>>& initialTo
 		trainer->coutSol.lengthViol += lengthViolation;
 		trainer->coutSol.capacityViol += capacityViolation;
 	}
-	if (trainer->coutSol.capacityViol > 1.e-8 || trainer->coutSol.lengthViol > 1.e-8)
+	trainer->estValide = trainer->coutSol.capacityViol <= 1.e-8 && trainer->coutSol.lengthViol <= 1.e-8;
+	if (requireFeasible && !trainer->estValide)
 	{
 		throw std::invalid_argument("Initial tours must be feasible");
 	}
 
-	trainer->estValide = true;
 	trainer->isFitnessComputed = true;
 	trainer->hasInitialRouteBoundaries = true;
 	// Derive route starts and customer adjacency from the stored boundaries.
@@ -272,7 +286,7 @@ int Population::addIndividu (Individu * indiv)
 
 	result = placeIndividu(souspop,indiv);
 
-	// Keeping only the survivors if the maximum size of the population has been reached
+	// Keeping only the survivors if the maximum size of the population has been reached. The result != -1 check seems unnecessary. It was in Vidal's original code for some reason
 	if (result != -1 && souspop->nbIndiv > params->mu + params->lambda )
 	{
 		while ( souspop->nbIndiv > params->mu)
